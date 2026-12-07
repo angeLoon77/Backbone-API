@@ -181,24 +181,6 @@ def remove_prs_by_exercise(exercise_id):
     deleted = delete_prs_by_exercise(user_id, exercise_id)
     return jsonify({"deleted": deleted}), 200
 
-# Health check endpoint
-
-@app.get("/health")
-def health():
-    return jsonify({"status": "ok"})
-
-# Endpoint to get the current user's ID and preferred language
-
-@app.get("/me")
-def me():
-    user_id = get_user_id_from_request()
-    if user_id is None:
-        return jsonify({"error": "Unauthorized"}), 401
-    return jsonify({
-        "user_id": user_id,
-        "preferred_language": get_user_language(user_id)
-    }), 200
-
 ALLOWED_LANGUAGES = {"en","de","pt"}
 
 @app.patch("/users/language")
@@ -218,6 +200,25 @@ def set_user_language():
 
     update_user_language(user_id, language)
     return jsonify({"preferred_language": language}), 200
+
+# Health check endpoint
+
+@app.get("/health")
+def health():
+    return jsonify({"status": "ok"})
+
+# Endpoint to get the current user's ID and preferred language
+
+@app.get("/me")
+def me():
+    user_id = get_user_id_from_request()
+    if user_id is None:
+        return jsonify({"error": "Unauthorized"}), 401
+    return jsonify({
+        "user_id": user_id,
+        "preferred_language": get_user_language(user_id)
+    }), 200
+
 
 if __name__ == "__main__":
     debug = os.getenv("FLASK_DEBUG") == "1"
