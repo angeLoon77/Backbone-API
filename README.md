@@ -64,4 +64,4 @@ Authorization: Bearer <access_token>
 
 ## Related Repository
 
-- **Backbone** [Backbone-APP](https://github.com/angeLoon77/Backbone-APP) — Cross-platform workout and PR tracker built with Python and Flet.
+- Backbone-APP](https://github.com/angeLoon77/Backbone-APP) — Cross-platform workout and PR tracker built with Python and Flet.
