@@ -1,6 +1,9 @@
 import os
 import datetime
 from flask import Flask, jsonify, request
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from werkzeug.middleware.proxy_fix import ProxyFix
 from online_database import (
     register_user, login_user, get_prs, add_pr, delete_pr, get_exercises,
     get_prs_by_muscle_group, delete_prs_by_exercise,log_parser_failure,
@@ -33,9 +36,39 @@ def get_user_id_from_request():
 
 app = Flask(__name__)
 
+# Render sits behind a reverse proxy, so request.remote_addr would be the proxy's IP
+# (the same for every user). ProxyFix makes Flask read the real client IP from the
+# X-Forwarded-For header. x_for=1 means "trust exactly one proxy layer": trusting more
+# than there really are would let clients spoof their IP and dodge the rate limit.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
+
+def rate_limit_key():
+    """Decide WHO is making the request, so each person gets their own counter.
+
+    - Valid token  -> count per user ("user:7"), fair even if many users share an IP.
+    - No/invalid token -> count per IP address as a fallback.
+    The key must be a string, so the numeric user id is converted with an f-string.
+    """
+    user_id = get_user_id_from_request()
+    if user_id is not None:
+        return f"user:{user_id}"
+    return get_remote_address()
+
+limiter = Limiter(
+    key_func=rate_limit_key,
+    app=app,
+    default_limits=["200 per hour"],  # general ceiling for every route without its own limit
+    storage_uri="memory://",          # counters live in RAM: reset on restart, not shared between workers
+)
+
+@app.errorhandler(429)
+def too_many_requests(e):
+    return jsonify({"error": "Too many requests, try again later"}), 429
+
 # Endpoint to register a new user
 
 @app.post("/register")
+@limiter.limit("5 per hour", key_func=get_remote_address)  # no token here, so limit by IP only
 def register():
     data = request.get_json(silent=True) or {}
     username = data.get("username")
@@ -55,6 +88,7 @@ def register():
 # Endpoint to login a user and return a token and preferred language
 
 @app.post("/login")
+@limiter.limit("5 per minute", key_func=get_remote_address)  # slows down brute-force password guessing
 def login():
     data = request.get_json(silent=True) or {}
     username = data.get("username")
@@ -136,6 +170,7 @@ MAX_REASON = 200
 # Endpoint to log parser failures
 
 @app.post("/parser-failures")
+@limiter.limit("20 per hour")  # uses rate_limit_key: per user, or per IP if the token is invalid
 def post_parser_failure():
     user_id = get_user_id_from_request()
     if user_id is None:
