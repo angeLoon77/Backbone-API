@@ -1,5 +1,7 @@
 import os
 import datetime
+import math
+import re
 from flask import Flask, jsonify, request
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
@@ -58,7 +60,7 @@ limiter = Limiter(
     key_func=rate_limit_key,
     app=app,
     default_limits=["200 per hour"],  # general ceiling for every route without its own limit
-    storage_uri="memory://",          # counters live in RAM: reset on restart, not shared between workers
+    storage_uri=os.getenv("RATE_LIMIT_STORAGE_URI", "memory://")          # counters live in RAM: reset on restart, not shared between workers
 )
 
 @app.errorhandler(429)
@@ -146,14 +148,28 @@ def create_pr():
     exercise_id = data.get("exercise_id")
     weight = data.get("weight")
     reps = data.get("reps")
-    date = data.get("date") or datetime.date.today().isoformat()
-    if not isinstance(date, str):
-        return jsonify({"error": "date must be a string (YYYY-MM-DD)"}), 400
+    raw_date = data.get("date")
 
-    if not isinstance(exercise_id, int) or not isinstance(reps, int):
+    if raw_date is None:
+        date = datetime.date.today().isoformat()
+    else:
+        if not isinstance(raw_date, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_date):
+            return jsonify({"error": "date must be a string (YYYY-MM-DD)"}), 400
+        try:
+            datetime.date.fromisoformat(raw_date)
+        except ValueError:
+            return jsonify({"error": "invalid calendar date"}), 400
+        date = raw_date
+
+    if (
+        isinstance(exercise_id, bool)
+        or not isinstance(exercise_id, int)
+        or isinstance(reps, bool)
+        or not isinstance(reps, int)
+    ):
         return jsonify({"error": "exercise_id and reps must be integers"}), 400
-    if not isinstance(weight, (int, float)):
-        return jsonify({"error": "weight must be a number"}), 400
+    if isinstance(weight, bool) or not isinstance(weight, (int, float)) or not math.isfinite(weight):
+        return jsonify({"error": "weight must be a finite number"}), 400
     if weight < 0 or reps <= 0 or reps > 99:
         return jsonify({"error": "weight must be 0 or more and reps between 1 and 99"}), 400
 
